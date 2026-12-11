@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1e2229" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Sun &amp; Moon Times | Trent Douthat</title>
+  <script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.min.js"></script>
+  <style>
+    :root {
+      --panel-bg: rgba(36, 40, 48, 0.88);
+      --card-bg: rgba(52, 58, 68, 0.85);
+      --card-hover: rgba(66, 74, 86, 0.92);
+      --border: rgba(255, 255, 255, 0.14);
+      --text-main: #f3f4f6;
+      --text-muted: #b0b7c3;
+      --accent-sun: #fbbf24;
+      --accent-moon: #93c5fd;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100dvh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text-main);
+      background-color: #181b20;
+      background-image:
+        linear-gradient(rgba(15, 18, 24, 0.45), rgba(15, 18, 24, 0.55)),
+        url("./cover-flowers.jpg");
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+
+    .window {
+      width: 100%;
+      max-width: 680px;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      padding: 1.25rem;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .loc-pill {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.3rem 0.75rem;
+      cursor: pointer;
+    }
+
+    .loc-pill:hover {
+      background: rgba(255, 255, 255, 0.13);
+      color: var(--text-main);
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .nav-btn {
+      background: var(--card-bg);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.5rem 0.85rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .nav-btn:hover:not(:disabled) {
+      background: var(--card-hover);
+    }
+
+    .nav-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    .offset-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.9rem;
+    }
+
+    @media (max-width: 560px) {
+      .cards-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .day-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .day-card.primary-card {
+      cursor: pointer;
+      border-color: rgba(251, 191, 36, 0.4);
+    }
+
+    .day-card.primary-card:hover {
+      background: var(--card-hover);
+    }
+
+    .day-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 0.75rem;
+    }
+
+    .day-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .day-date {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.42rem 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 0.95rem;
+    }
+
+    .metric-row:last-of-type {
+      border-bottom: none;
+    }
+
+    .metric-label {
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .sun-dot {
+      color: var(--accent-sun);
+    }
+
+    .moon-dot {
+      color: var(--accent-moon);
+    }
+
+    .metric-val {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+
+    .expand-hint {
+      margin-top: 0.65rem;
+      font-size: 0.78rem;
+      color: var(--accent-sun);
+      text-align: right;
+      user-select: none;
+    }
+
+    .extra-panel {
+      display: none;
+      margin-top: 0.8rem;
+      padding-top: 0.75rem;
+      border-top: 1px dashed var(--border);
+      font-size: 0.86rem;
+    }
+
+    .extra-panel.open {
+      display: block;
+    }
+
+    .extra-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.28rem 0;
+      color: var(--text-muted);
+    }
+
+    .extra-row span:last-child {
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .footer-links {
+      margin-top: 1rem;
+      padding-top: 0.7rem;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .footer-links a {
+      color: var(--accent-moon);
+      text-decoration: none;
+    }
+
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <main class="window" id="swipeArea" aria-label="Sunrise, Sunset, Moonrise, and Moonset Tracker">
+    <div class="header">
+      <h1>Sun &amp; Moon Times</h1>
+      <button class="loc-pill" id="locBadge" title="Tap to retry GPS location">
+        Locating&hellip;
+      </button>
+    </div>
+
+    <div class="nav-bar">
+      <button class="nav-btn" id="prevBtn" aria-label="Previous day">&larr; Prev</button>
+      <div class="offset-label" id="offsetLabel">Today &amp; Tomorrow</div>
+      <button class="nav-btn" id="todayBtn" aria-label="Reset to today">Today</button>
+      <button class="nav-btn" id="nextBtn" aria-label="Next day">Next &rarr;</button>
+    </div>
+
+    <section class="cards-grid" id="cardsGrid"></section>
+
+    <div class="footer-links">
+      <a href="../index.html">&larr; Back to Web Labs</a>
+      <span id="coordsText">39.0911&deg; N, 94.4155&deg; W</span>
+    </div>
+  </main>
+
+  <script>
+    const FALLBACK_LOC = {
+      lat: 39.0911,
+      lon: -94.4155,
+      label: "Independence, MO (Default)"
+    };
+
+    const MIN_OFFSET = -4;
+    const MAX_OFFSET = 4;
+
+    let currentLoc = { ...FALLBACK_LOC };
+    let dayOffset = 0;
+    let detailsExpanded = false;
+
+    const locBadge = document.getElementById("locBadge");
+    const coordsText = document.getElementById("coordsText");
+    const offsetLabel = document.getElementById("offsetLabel");
+    const cardsGrid = document.getElementById("cardsGrid");
+    const prevBtn = document.getElementById("prevBtn");
+    const todayBtn = document.getElementById("todayBtn");
+    const nextBtn = document.getElementById("nextBtn");
+
+    function formatTime(dateObj) {
+      if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) {
+        return "None today";
+      }
+      return dateObj.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    }
+
+    function formatDuration(ms) {
+      if (!ms || ms < 0) return "—";
+      const totalMins = Math.round(ms / 60000);
+      const hrs = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
+      return `${hrs}h ${mins}m`;
+    }
+
+    function getMoonPhaseName(phase) {
+      if (phase < 0.03 || phase >= 0.97) return "New Moon";
+      if (phase < 0.22) return "Waxing Crescent";
+      if (phase < 0.28) return "First Quarter";
+      if (phase < 0.47) return "Waxing Gibbous";
+      if (phase < 0.53) return "Full Moon";
+      if (phase < 0.72) return "Waning Gibbous";
+      if (phase < 0.78) return "Last Quarter";
+      return "Waning Crescent";
+    }
+
+    function getDateAtOffset(offset) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() + offset);
+      return d;
+    }
+
+    function relativeDayLabel(offset) {
+      if (offset === 0) return "Today";
+      if (offset === 1) return "Tomorrow";
+      if (offset === -1) return "Yesterday";
+      return offset > 0 ? `+${offset} Days` : `${offset} Days`;
+    }
+
+    function buildDayCard(offset, isPrimary) {
+      const targetDate = getDateAtOffset(offset);
+      const sun = SunCalc.getTimes(targetDate, currentLoc.lat, currentLoc.lon);
+      const moonTimes = SunCalc.getMoonTimes(targetDate, currentLoc.lat, currentLoc.lon);
+      const moonIllum = SunCalc.getMoonIllumination(targetDate);
+
+      const dateStr = targetDate.toLocaleDateString([], {
+        weekday: "short",
+        month: "short",
+        day: "numeric"
+      });
+
+      const moonRiseStr = moonTimes.alwaysUp
+        ? "Always up"
+        : moonTimes.alwaysDown
+        ? "Always down"
+        : formatTime(moonTimes.rise);
+
+      const moonSetStr = moonTimes.alwaysUp
+        ? "Always up"
+        : moonTimes.alwaysDown
+        ? "Always down"
+        : formatTime(moonTimes.set);
+
+      const daylight = formatDuration(sun.sunset - sun.sunrise);
+      const illumPct = Math.round(moonIllum.fraction * 100);
+      const phaseName = getMoonPhaseName(moonIllum.phase);
+
+      const card = document.createElement("article");
+      card.className = isPrimary ? "day-card primary-card" : "day-card";
+      if (isPrimary) {
+        card.setAttribute("role", "button");
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("aria-expanded", String(detailsExpanded));
+      }
+
+      card.innerHTML = `
+        <div class="day-header">
+          <span class="day-title">${relativeDayLabel(offset)}</span>
+          <span class="day-date">${dateStr}</span>
+        </div>
+
+        <div class="metric-row">
+          <span class="metric-label"><span class="sun-dot">&#9728;</span> Sunrise</span>
+          <span class="metric-val">${formatTime(sun.sunrise)}</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label"><span class="sun-dot">&#9788;</span> Sunset</span>
+          <span class="metric-val">${formatTime(sun.sunset)}</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label"><span class="moon-dot">&#9789;</span> Moonrise</span>
+          <span class="metric-val">${moonRiseStr}</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label"><span class="moon-dot">&#9790;</span> Moonset</span>
+          <span class="metric-val">${moonSetStr}</span>
+        </div>
+
+        ${isPrimary ? `
+          <div class="expand-hint">${detailsExpanded ? "Hide extra metrics ▲" : "Tap for twilight & lunar details ▼"}</div>
+          <div class="extra-panel ${detailsExpanded ? "open" : ""}">
+            <div class="extra-row"><span>Daylight Length</span><span>${daylight}</span></div>
+            <div class="extra-row"><span>Solar Noon</span><span>${formatTime(sun.solarNoon)}</span></div>
+            <div class="extra-row"><span>Civil Twilight</span><span>${formatTime(sun.dawn)} &ndash; ${formatTime(sun.dusk)}</span></div>
+            <div class="extra-row"><span>Nautical Twilight</span><span>${formatTime(sun.nauticalDawn)} &ndash; ${formatTime(sun.nauticalDusk)}</span></div>
+            <div class="extra-row"><span>Astro Twilight</span><span>${formatTime(sun.nightEnd)} &ndash; ${formatTime(sun.night)}</span></div>
+            <div class="extra-row"><span>Moon Phase</span><span>${phaseName} (${illumPct}%)</span></div>
+          </div>
+        ` : ""}
+      `;
+
+      if (isPrimary) {
+        const toggleExtra = () => {
+          detailsExpanded = !detailsExpanded;
+          render();
+        };
+        card.addEventListener("click", toggleExtra);
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggleExtra();
+          }
+        });
+      }
+
+      return card;
+    }
+
+    function render() {
+      prevBtn.disabled = dayOffset <= MIN_OFFSET;
+      nextBtn.disabled = dayOffset >= MAX_OFFSET;
+      todayBtn.disabled = dayOffset === 0;
+
+      offsetLabel.textContent = `${relativeDayLabel(dayOffset)} & ${relativeDayLabel(dayOffset + 1)}`;
+      locBadge.textContent = currentLoc.label;
+      coordsText.textContent = `${Math.abs(currentLoc.lat).toFixed(4)}° ${currentLoc.lat >= 0 ? "N" : "S"}, ${Math.abs(currentLoc.lon).toFixed(4)}° ${currentLoc.lon >= 0 ? "E" : "W"}`;
+
+      cardsGrid.innerHTML = "";
+      cardsGrid.appendChild(buildDayCard(dayOffset, true));
+      cardsGrid.appendChild(buildDayCard(dayOffset + 1, false));
+    }
+
+    function requestGPS() {
+      if (!("geolocation" in navigator)) {
+        currentLoc = { ...FALLBACK_LOC };
+        render();
+        return;
+      }
+
+      locBadge.textContent = "Checking GPS…";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          currentLoc = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            label: "GPS Location"
+          };
+          render();
+        },
+        () => {
+          currentLoc = { ...FALLBACK_LOC };
+          render();
+        },
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 }
+      );
+    }
+
+    prevBtn.addEventListener("click", () => {
+      if (dayOffset > MIN_OFFSET) {
+        dayOffset--;
+        render();
+      }
+    });
+
+    nextBtn.addEventListener("click", () => {
+      if (dayOffset < MAX_OFFSET) {
+        dayOffset++;
+        render();
+      }
+    });
+
+    todayBtn.addEventListener("click", () => {
+      dayOffset = 0;
+      render();
+    });
+
+    locBadge.addEventListener("click", requestGPS);
+
+    // Touch swipe support on mobile (-4 to +4 days)
+    let touchStartX = 0;
+    const swipeArea = document.getElementById("swipeArea");
+    swipeArea.addEventListener("touchstart", (e) => {
+      touchStartX = e.changedTouches[0].screenX;
+    }, { passive: true });
+
+    swipeArea.addEventListener("touchend", (e) => {
+      const deltaX = e.changedTouches[0].screenX - touchStartX;
+      if (Math.abs(deltaX) < 50) return;
+      if (deltaX < 0 && dayOffset < MAX_OFFSET) {
+        dayOffset++;
+        render();
+      } else if (deltaX > 0 && dayOffset > MIN_OFFSET) {
+        dayOffset--;
+        render();
+      }
+    }, { passive: true });
+
+    render();
+    requestGPS();
+  </script>
+</body>
+</html>
