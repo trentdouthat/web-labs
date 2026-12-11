@@ -61,7 +61,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
-      margin-bottom: 1rem;
+      margin-bottom: 0.85rem;
       padding-bottom: 0.75rem;
       border-bottom: 1px solid var(--border);
     }
@@ -74,17 +74,66 @@
 
     .loc-pill {
       font-size: 0.8rem;
-      color: var(--text-muted);
-      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.09);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 0.3rem 0.75rem;
+      padding: 0.35rem 0.8rem;
       cursor: pointer;
     }
 
     .loc-pill:hover {
-      background: rgba(255, 255, 255, 0.13);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .loc-drawer {
+      display: none;
+      background: rgba(24, 28, 35, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem;
+      margin-bottom: 0.9rem;
+      font-size: 0.85rem;
+    }
+
+    .loc-drawer.open {
+      display: block;
+    }
+
+    .loc-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-bottom: 0.7rem;
+    }
+
+    .loc-custom-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 0.45rem;
+    }
+
+    @media (max-width: 480px) {
+      .loc-custom-row {
+        grid-template-columns: 1fr 1fr;
+      }
+      .loc-custom-row button {
+        grid-column: span 2;
+      }
+    }
+
+    .loc-input {
+      width: 100%;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.6rem;
       color: var(--text-main);
+      font-size: 0.85rem;
+    }
+
+    .loc-input::placeholder {
+      color: var(--text-muted);
     }
 
     .nav-bar {
@@ -100,8 +149,8 @@
       color: var(--text-main);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 0.5rem 0.85rem;
-      font-size: 0.9rem;
+      padding: 0.45rem 0.8rem;
+      font-size: 0.85rem;
       cursor: pointer;
       transition: background 0.15s ease;
     }
@@ -257,9 +306,21 @@
   <main class="window" id="swipeArea" aria-label="Sunrise, Sunset, Moonrise, and Moonset Tracker">
     <div class="header">
       <h1>Sun &amp; Moon Times</h1>
-      <button class="loc-pill" id="locBadge" title="Tap to retry GPS location">
+      <button class="loc-pill" id="locBadge" title="Tap to change location">
         Locating&hellip;
       </button>
+    </div>
+
+    <div class="loc-drawer" id="locDrawer">
+      <div class="loc-presets">
+        <button class="nav-btn" type="button" id="useGpsBtn">Use Live GPS</button>
+        <button class="nav-btn" type="button" id="useHomeBtn">Independence, MO</button>
+      </div>
+      <div class="loc-custom-row">
+        <input class="loc-input" id="latInput" type="number" step="any" placeholder="Latitude (e.g. 39.0911)" />
+        <input class="loc-input" id="lonInput" type="number" step="any" placeholder="Longitude (e.g. -94.4155)" />
+        <button class="nav-btn" type="button" id="applyCoordsBtn">Set</button>
+      </div>
     </div>
 
     <div class="nav-bar">
@@ -281,9 +342,11 @@
     const FALLBACK_LOC = {
       lat: 39.0911,
       lon: -94.4155,
-      label: "Independence, MO (Default)"
+      label: "Independence, MO",
+      mode: "home"
     };
 
+    const STORAGE_KEY = "sky_times_saved_loc_v1";
     const MIN_OFFSET = -4;
     const MAX_OFFSET = 4;
 
@@ -292,6 +355,12 @@
     let detailsExpanded = false;
 
     const locBadge = document.getElementById("locBadge");
+    const locDrawer = document.getElementById("locDrawer");
+    const useGpsBtn = document.getElementById("useGpsBtn");
+    const useHomeBtn = document.getElementById("useHomeBtn");
+    const latInput = document.getElementById("latInput");
+    const lonInput = document.getElementById("lonInput");
+    const applyCoordsBtn = document.getElementById("applyCoordsBtn");
     const coordsText = document.getElementById("coordsText");
     const offsetLabel = document.getElementById("offsetLabel");
     const cardsGrid = document.getElementById("cardsGrid");
@@ -428,13 +497,23 @@
       return card;
     }
 
+    function saveLocation(loc) {
+      currentLoc = loc;
+      latInput.value = loc.lat.toFixed(4);
+      lonInput.value = loc.lon.toFixed(4);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(loc));
+      } catch (_) {}
+      render();
+    }
+
     function render() {
       prevBtn.disabled = dayOffset <= MIN_OFFSET;
       nextBtn.disabled = dayOffset >= MAX_OFFSET;
       todayBtn.disabled = dayOffset === 0;
 
       offsetLabel.textContent = `${relativeDayLabel(dayOffset)} & ${relativeDayLabel(dayOffset + 1)}`;
-      locBadge.textContent = currentLoc.label;
+      locBadge.textContent = `${currentLoc.label} ▾`;
       coordsText.textContent = `${Math.abs(currentLoc.lat).toFixed(4)}° ${currentLoc.lat >= 0 ? "N" : "S"}, ${Math.abs(currentLoc.lon).toFixed(4)}° ${currentLoc.lon >= 0 ? "E" : "W"}`;
 
       cardsGrid.innerHTML = "";
@@ -444,28 +523,56 @@
 
     function requestGPS() {
       if (!("geolocation" in navigator)) {
-        currentLoc = { ...FALLBACK_LOC };
-        render();
+        saveLocation({ ...FALLBACK_LOC, label: "Independence, MO (Default)" });
         return;
       }
 
       locBadge.textContent = "Checking GPS…";
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          currentLoc = {
+          saveLocation({
             lat: pos.coords.latitude,
             lon: pos.coords.longitude,
-            label: "GPS Location"
-          };
-          render();
+            label: "GPS Location",
+            mode: "gps"
+          });
         },
         () => {
-          currentLoc = { ...FALLBACK_LOC };
-          render();
+          saveLocation({ ...FALLBACK_LOC, label: "Independence, MO (Default)" });
         },
         { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 }
       );
     }
+
+    locBadge.addEventListener("click", () => {
+      locDrawer.classList.toggle("open");
+    });
+
+    useGpsBtn.addEventListener("click", () => {
+      locDrawer.classList.remove("open");
+      requestGPS();
+    });
+
+    useHomeBtn.addEventListener("click", () => {
+      locDrawer.classList.remove("open");
+      saveLocation({ ...FALLBACK_LOC });
+    });
+
+    applyCoordsBtn.addEventListener("click", () => {
+      const lat = parseFloat(latInput.value);
+      const lon = parseFloat(lonInput.value);
+      if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        alert("Enter a valid latitude (-90 to 90) and longitude (-180 to 180).");
+        return;
+      }
+      locDrawer.classList.remove("open");
+      saveLocation({
+        lat,
+        lon,
+        label: "Custom Coords",
+        mode: "custom"
+      });
+    });
 
     prevBtn.addEventListener("click", () => {
       if (dayOffset > MIN_OFFSET) {
@@ -486,16 +593,16 @@
       render();
     });
 
-    locBadge.addEventListener("click", requestGPS);
-
     // Touch swipe support on mobile (-4 to +4 days)
     let touchStartX = 0;
     const swipeArea = document.getElementById("swipeArea");
     swipeArea.addEventListener("touchstart", (e) => {
+      if (locDrawer.contains(e.target)) return;
       touchStartX = e.changedTouches[0].screenX;
     }, { passive: true });
 
     swipeArea.addEventListener("touchend", (e) => {
+      if (locDrawer.contains(e.target)) return;
       const deltaX = e.changedTouches[0].screenX - touchStartX;
       if (Math.abs(deltaX) < 50) return;
       if (deltaX < 0 && dayOffset < MAX_OFFSET) {
@@ -507,8 +614,18 @@
       }
     }, { passive: true });
 
-    render();
-    requestGPS();
+    // Load saved preference or default to GPS
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    } catch (_) {}
+
+    if (saved && saved.mode && saved.mode !== "gps" && typeof saved.lat === "number") {
+      saveLocation(saved);
+    } else {
+      render();
+      requestGPS();
+    }
   </script>
 </body>
 </html>
