@@ -8,6 +8,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Sun &amp; Moon Times | Trent Douthat</title>
   <script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tz-lookup@6.1.25/tz.min.js"></script>
   <style>
     :root {
       --panel-bg: rgba(36, 40, 48, 0.88);
@@ -17,6 +18,7 @@
       --text-main: #f3f4f6;
       --text-muted: #b0b7c3;
       --accent-sun: #fbbf24;
+      --accent-twilight: #c4b5fd;
       --accent-moon: #93c5fd;
     }
 
@@ -45,7 +47,7 @@
 
     .window {
       width: 100%;
-      max-width: 680px;
+      max-width: 740px;
       background: var(--panel-bg);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
@@ -164,6 +166,11 @@
       cursor: not-allowed;
     }
 
+    .nav-btn.active-toggle {
+      border-color: var(--accent-moon);
+      color: var(--accent-moon);
+    }
+
     .offset-label {
       font-size: 0.85rem;
       color: var(--text-muted);
@@ -176,7 +183,7 @@
       gap: 0.9rem;
     }
 
-    @media (max-width: 560px) {
+    @media (max-width: 620px) {
       .cards-grid {
         grid-template-columns: 1fr;
       }
@@ -187,23 +194,19 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 1rem;
-      transition: background 0.15s ease, border-color 0.15s ease;
     }
 
     .day-card.primary-card {
-      cursor: pointer;
       border-color: rgba(251, 191, 36, 0.4);
-    }
-
-    .day-card.primary-card:hover {
-      background: var(--card-hover);
     }
 
     .day-header {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.65rem;
+      padding-bottom: 0.45rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     }
 
     .day-title {
@@ -220,24 +223,34 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 0.42rem 0;
+      gap: 0.5rem;
+      padding: 0.34rem 0;
       border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      font-size: 0.95rem;
+      font-size: 0.88rem;
     }
 
     .metric-row:last-of-type {
       border-bottom: none;
     }
 
+    .metric-row.core-event .metric-label {
+      color: var(--text-main);
+      font-weight: 500;
+    }
+
     .metric-label {
       color: var(--text-muted);
       display: flex;
       align-items: center;
-      gap: 0.45rem;
+      gap: 0.4rem;
     }
 
     .sun-dot {
       color: var(--accent-sun);
+    }
+
+    .twilight-dot {
+      color: var(--accent-twilight);
     }
 
     .moon-dot {
@@ -247,36 +260,25 @@
     .metric-val {
       font-variant-numeric: tabular-nums;
       font-weight: 600;
+      white-space: nowrap;
+      font-size: 0.84rem;
     }
 
-    .expand-hint {
+    .summary-block {
       margin-top: 0.65rem;
-      font-size: 0.78rem;
-      color: var(--accent-sun);
-      text-align: right;
-      user-select: none;
-    }
-
-    .extra-panel {
-      display: none;
-      margin-top: 0.8rem;
-      padding-top: 0.75rem;
+      padding-top: 0.55rem;
       border-top: 1px dashed var(--border);
-      font-size: 0.86rem;
+      font-size: 0.83rem;
     }
 
-    .extra-panel.open {
-      display: block;
-    }
-
-    .extra-row {
+    .summary-row {
       display: flex;
       justify-content: space-between;
-      padding: 0.28rem 0;
+      padding: 0.22rem 0;
       color: var(--text-muted);
     }
 
-    .extra-row span:last-child {
+    .summary-row span:last-child {
       color: var(--text-main);
       font-variant-numeric: tabular-nums;
     }
@@ -286,8 +288,10 @@
       padding-top: 0.7rem;
       border-top: 1px solid var(--border);
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
+      gap: 0.4rem;
       font-size: 0.8rem;
       color: var(--text-muted);
     }
@@ -315,6 +319,7 @@
       <div class="loc-presets">
         <button class="nav-btn" type="button" id="useGpsBtn">Use Live GPS</button>
         <button class="nav-btn" type="button" id="useHomeBtn">Independence, MO</button>
+        <button class="nav-btn active-toggle" type="button" id="tzModeBtn">Clock: Location</button>
       </div>
       <div class="loc-custom-row">
         <input class="loc-input" id="latInput" type="number" step="any" placeholder="Latitude (e.g. 39.0911)" />
@@ -334,6 +339,7 @@
 
     <div class="footer-links">
       <a href="../index.html">&larr; Back to Web Labs</a>
+      <span id="tzStatusText">America/Chicago</span>
       <span id="coordsText">39.0911&deg; N, 94.4155&deg; W</span>
     </div>
   </main>
@@ -346,33 +352,92 @@
       mode: "home"
     };
 
-    const STORAGE_KEY = "sky_times_saved_loc_v1";
+    const STORAGE_KEY = "sky_times_saved_loc_v3";
     const MIN_OFFSET = -4;
     const MAX_OFFSET = 4;
 
     let currentLoc = { ...FALLBACK_LOC };
     let dayOffset = 0;
-    let detailsExpanded = false;
+    let useDeviceTz = false;
 
     const locBadge = document.getElementById("locBadge");
     const locDrawer = document.getElementById("locDrawer");
     const useGpsBtn = document.getElementById("useGpsBtn");
     const useHomeBtn = document.getElementById("useHomeBtn");
+    const tzModeBtn = document.getElementById("tzModeBtn");
     const latInput = document.getElementById("latInput");
     const lonInput = document.getElementById("lonInput");
     const applyCoordsBtn = document.getElementById("applyCoordsBtn");
     const coordsText = document.getElementById("coordsText");
+    const tzStatusText = document.getElementById("tzStatusText");
     const offsetLabel = document.getElementById("offsetLabel");
     const cardsGrid = document.getElementById("cardsGrid");
     const prevBtn = document.getElementById("prevBtn");
     const todayBtn = document.getElementById("todayBtn");
     const nextBtn = document.getElementById("nextBtn");
 
-    function formatTime(dateObj) {
+    function resolveTimeZone(lat, lon) {
+      if (useDeviceTz) {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      }
+      if (typeof tzlookup === "function") {
+        try {
+          const found = tzlookup(lat, lon);
+          if (found) return found;
+        } catch (_) {}
+      }
+      const offsetHrs = Math.round(lon / 15);
+      if (offsetHrs === 0) return "UTC";
+      return offsetHrs > 0 ? `Etc/GMT-${offsetHrs}` : `Etc/GMT+${Math.abs(offsetHrs)}`;
+    }
+
+    function getShortTzAbbr(dateObj, timeZone) {
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          timeZoneName: "short"
+        }).formatToParts(dateObj);
+        const tzPart = parts.find((p) => p.type === "timeZoneName");
+        return tzPart ? tzPart.value : timeZone;
+      } catch (_) {
+        return timeZone;
+      }
+    }
+
+    function getUtcOffsetLabel(dateObj, timeZone) {
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          timeZoneName: "longOffset"
+        }).formatToParts(dateObj);
+        const tzPart = parts.find((p) => p.type === "timeZoneName");
+        if (tzPart && tzPart.value) {
+          // Convert "GMT-06:00" -> "UTC-6", "GMT+05:30" -> "UTC+5:30", "GMT" -> "UTC+0"
+          const raw = tzPart.value.replace(/^GMT/, "UTC");
+          if (raw === "UTC") return "UTC+0";
+          return raw.replace(/([+-])0(\d)/, "$1$2").replace(/:00$/, "");
+        }
+      } catch (_) {}
+      return "UTC";
+    }
+
+    function formatTime24WithOffset(dateObj, timeZone) {
       if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) {
         return "None today";
       }
-      return dateObj.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).formatToParts(dateObj);
+
+      let hh = parts.find((p) => p.type === "hour").value;
+      const mm = parts.find((p) => p.type === "minute").value;
+      if (hh === "24") hh = "00";
+
+      const utcOffset = getUtcOffsetLabel(dateObj, timeZone);
+      return `${hh}:${mm} ${utcOffset}`;
     }
 
     function formatDuration(ms) {
@@ -394,11 +459,61 @@
       return "Waning Crescent";
     }
 
-    function getDateAtOffset(offset) {
-      const d = new Date();
-      d.setHours(12, 0, 0, 0);
-      d.setDate(d.getDate() + offset);
-      return d;
+    function getTargetNoonUtc(offset, timeZone) {
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(now);
+
+      const year = Number(parts.find((p) => p.type === "year").value);
+      const month = Number(parts.find((p) => p.type === "month").value);
+      const day = Number(parts.find((p) => p.type === "day").value);
+
+      return new Date(Date.UTC(year, month - 1, day + offset, 12, 0, 0));
+    }
+
+    function getLocalDateKey(dateObj, timeZone) {
+      if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) return null;
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(dateObj);
+      const y = parts.find((p) => p.type === "year").value;
+      const m = parts.find((p) => p.type === "month").value;
+      const d = parts.find((p) => p.type === "day").value;
+      return `${y}-${m}-${d}`;
+    }
+
+    function getLocalMoonRiseSet(offset, activeTz) {
+      const targetNoon = getTargetNoonUtc(offset, activeTz);
+      const targetKey = getLocalDateKey(targetNoon, activeTz);
+
+      let rise = null;
+      let set = null;
+      let alwaysUp = false;
+      let alwaysDown = false;
+
+      for (const delta of [-1, 0, 1]) {
+        const probe = getTargetNoonUtc(offset + delta, activeTz);
+        const mt = SunCalc.getMoonTimes(probe, currentLoc.lat, currentLoc.lon, true);
+        if (delta === 0) {
+          alwaysUp = Boolean(mt.alwaysUp);
+          alwaysDown = Boolean(mt.alwaysDown);
+        }
+        if (!rise && mt.rise && getLocalDateKey(mt.rise, activeTz) === targetKey) {
+          rise = mt.rise;
+        }
+        if (!set && mt.set && getLocalDateKey(mt.set, activeTz) === targetKey) {
+          set = mt.set;
+        }
+      }
+
+      return { rise, set, alwaysUp, alwaysDown };
     }
 
     function relativeDayLabel(offset) {
@@ -408,41 +523,78 @@
       return offset > 0 ? `+${offset} Days` : `${offset} Days`;
     }
 
-    function buildDayCard(offset, isPrimary) {
-      const targetDate = getDateAtOffset(offset);
-      const sun = SunCalc.getTimes(targetDate, currentLoc.lat, currentLoc.lon);
-      const moonTimes = SunCalc.getMoonTimes(targetDate, currentLoc.lat, currentLoc.lon);
-      const moonIllum = SunCalc.getMoonIllumination(targetDate);
+    function isValidDate(d) {
+      return d instanceof Date && !isNaN(d.getTime());
+    }
 
-      const dateStr = targetDate.toLocaleDateString([], {
+    function buildDayCard(offset, isPrimary, activeTz) {
+      const targetNoon = getTargetNoonUtc(offset, activeTz);
+      const targetKey = getLocalDateKey(targetNoon, activeTz);
+      const sun = SunCalc.getTimes(targetNoon, currentLoc.lat, currentLoc.lon);
+      const moonTimes = getLocalMoonRiseSet(offset, activeTz);
+      const moonIllum = SunCalc.getMoonIllumination(targetNoon);
+
+      const dateStr = new Intl.DateTimeFormat([], {
         weekday: "short",
         month: "short",
-        day: "numeric"
-      });
+        day: "numeric",
+        timeZone: activeTz
+      }).format(targetNoon);
 
-      const moonRiseStr = moonTimes.alwaysUp
-        ? "Always up"
-        : moonTimes.alwaysDown
-        ? "Always down"
-        : formatTime(moonTimes.rise);
+      const rawEvents = [
+        { label: "Astro Twilight Begins", time: sun.nightEnd, dotClass: "twilight-dot", icon: "&#9733;", core: false },
+        { label: "Nautical Twilight Begins", time: sun.nauticalDawn, dotClass: "twilight-dot", icon: "&#9680;", core: false },
+        { label: "Civil Twilight Begins", time: sun.dawn, dotClass: "twilight-dot", icon: "&#9681;", core: false },
+        { label: "Sunrise", time: sun.sunrise, dotClass: "sun-dot", icon: "&#9728;", core: true },
+        { label: "Solar Noon", time: sun.solarNoon, dotClass: "sun-dot", icon: "&#9737;", core: false },
+        { label: "Sunset", time: sun.sunset, dotClass: "sun-dot", icon: "&#9788;", core: true },
+        { label: "Civil Twilight Ends", time: sun.dusk, dotClass: "twilight-dot", icon: "&#9681;", core: false },
+        { label: "Nautical Twilight Ends", time: sun.nauticalDusk, dotClass: "twilight-dot", icon: "&#9680;", core: false },
+        { label: "Astro Twilight Ends", time: sun.night, dotClass: "twilight-dot", icon: "&#9733;", core: false },
+        { label: "Moonrise", time: moonTimes.rise, dotClass: "moon-dot", icon: "&#9789;", core: true },
+        { label: "Moonset", time: moonTimes.set, dotClass: "moon-dot", icon: "&#9790;", core: true }
+      ];
 
-      const moonSetStr = moonTimes.alwaysUp
-        ? "Always up"
-        : moonTimes.alwaysDown
-        ? "Always down"
-        : formatTime(moonTimes.set);
+      // Keep valid events on this local calendar day and sort strictly chronologically
+      const sortedEvents = rawEvents
+        .filter((ev) => isValidDate(ev.time) && getLocalDateKey(ev.time, activeTz) === targetKey)
+        .sort((a, b) => a.time.getTime() - b.time.getTime());
+
+      // Surface any missing moonrise/moonset note at the bottom of the event list
+      const missingNotes = [];
+      if (moonTimes.alwaysUp) {
+        missingNotes.push({ label: "Moon", text: "Always up", dotClass: "moon-dot", icon: "&#9789;" });
+      } else if (moonTimes.alwaysDown) {
+        missingNotes.push({ label: "Moon", text: "Always down", dotClass: "moon-dot", icon: "&#9790;" });
+      } else {
+        if (!isValidDate(moonTimes.rise)) {
+          missingNotes.push({ label: "Moonrise", text: "None today", dotClass: "moon-dot", icon: "&#9789;" });
+        }
+        if (!isValidDate(moonTimes.set)) {
+          missingNotes.push({ label: "Moonset", text: "None today", dotClass: "moon-dot", icon: "&#9790;" });
+        }
+      }
 
       const daylight = formatDuration(sun.sunset - sun.sunrise);
       const illumPct = Math.round(moonIllum.fraction * 100);
       const phaseName = getMoonPhaseName(moonIllum.phase);
 
+      const eventRowsHtml = sortedEvents.map((ev) => `
+        <div class="metric-row ${ev.core ? "core-event" : ""}">
+          <span class="metric-label"><span class="${ev.dotClass}">${ev.icon}</span> ${ev.label}</span>
+          <span class="metric-val">${formatTime24WithOffset(ev.time, activeTz)}</span>
+        </div>
+      `).join("");
+
+      const missingRowsHtml = missingNotes.map((note) => `
+        <div class="metric-row core-event">
+          <span class="metric-label"><span class="${note.dotClass}">${note.icon}</span> ${note.label}</span>
+          <span class="metric-val">${note.text}</span>
+        </div>
+      `).join("");
+
       const card = document.createElement("article");
       card.className = isPrimary ? "day-card primary-card" : "day-card";
-      if (isPrimary) {
-        card.setAttribute("role", "button");
-        card.setAttribute("tabindex", "0");
-        card.setAttribute("aria-expanded", String(detailsExpanded));
-      }
 
       card.innerHTML = `
         <div class="day-header">
@@ -450,49 +602,14 @@
           <span class="day-date">${dateStr}</span>
         </div>
 
-        <div class="metric-row">
-          <span class="metric-label"><span class="sun-dot">&#9728;</span> Sunrise</span>
-          <span class="metric-val">${formatTime(sun.sunrise)}</span>
-        </div>
-        <div class="metric-row">
-          <span class="metric-label"><span class="sun-dot">&#9788;</span> Sunset</span>
-          <span class="metric-val">${formatTime(sun.sunset)}</span>
-        </div>
-        <div class="metric-row">
-          <span class="metric-label"><span class="moon-dot">&#9789;</span> Moonrise</span>
-          <span class="metric-val">${moonRiseStr}</span>
-        </div>
-        <div class="metric-row">
-          <span class="metric-label"><span class="moon-dot">&#9790;</span> Moonset</span>
-          <span class="metric-val">${moonSetStr}</span>
-        </div>
+        ${eventRowsHtml}
+        ${missingRowsHtml}
 
-        ${isPrimary ? `
-          <div class="expand-hint">${detailsExpanded ? "Hide extra metrics ▲" : "Tap for twilight & lunar details ▼"}</div>
-          <div class="extra-panel ${detailsExpanded ? "open" : ""}">
-            <div class="extra-row"><span>Daylight Length</span><span>${daylight}</span></div>
-            <div class="extra-row"><span>Solar Noon</span><span>${formatTime(sun.solarNoon)}</span></div>
-            <div class="extra-row"><span>Civil Twilight</span><span>${formatTime(sun.dawn)} &ndash; ${formatTime(sun.dusk)}</span></div>
-            <div class="extra-row"><span>Nautical Twilight</span><span>${formatTime(sun.nauticalDawn)} &ndash; ${formatTime(sun.nauticalDusk)}</span></div>
-            <div class="extra-row"><span>Astro Twilight</span><span>${formatTime(sun.nightEnd)} &ndash; ${formatTime(sun.night)}</span></div>
-            <div class="extra-row"><span>Moon Phase</span><span>${phaseName} (${illumPct}%)</span></div>
-          </div>
-        ` : ""}
+        <div class="summary-block">
+          <div class="summary-row"><span>Daylight Length</span><span>${daylight}</span></div>
+          <div class="summary-row"><span>Moon Phase</span><span>${phaseName} (${illumPct}%)</span></div>
+        </div>
       `;
-
-      if (isPrimary) {
-        const toggleExtra = () => {
-          detailsExpanded = !detailsExpanded;
-          render();
-        };
-        card.addEventListener("click", toggleExtra);
-        card.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            toggleExtra();
-          }
-        });
-      }
 
       return card;
     }
@@ -502,23 +619,28 @@
       latInput.value = loc.lat.toFixed(4);
       lonInput.value = loc.lon.toFixed(4);
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(loc));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ loc, useDeviceTz }));
       } catch (_) {}
       render();
     }
 
     function render() {
+      const activeTz = resolveTimeZone(currentLoc.lat, currentLoc.lon);
+      const tzAbbr = getShortTzAbbr(new Date(), activeTz);
+
       prevBtn.disabled = dayOffset <= MIN_OFFSET;
       nextBtn.disabled = dayOffset >= MAX_OFFSET;
       todayBtn.disabled = dayOffset === 0;
 
       offsetLabel.textContent = `${relativeDayLabel(dayOffset)} & ${relativeDayLabel(dayOffset + 1)}`;
-      locBadge.textContent = `${currentLoc.label} ▾`;
+      locBadge.textContent = `${currentLoc.label} (${tzAbbr}) ▾`;
+      tzStatusText.textContent = `${activeTz} (${tzAbbr})`;
+      tzModeBtn.textContent = useDeviceTz ? "Clock: Device" : "Clock: Location";
       coordsText.textContent = `${Math.abs(currentLoc.lat).toFixed(4)}° ${currentLoc.lat >= 0 ? "N" : "S"}, ${Math.abs(currentLoc.lon).toFixed(4)}° ${currentLoc.lon >= 0 ? "E" : "W"}`;
 
       cardsGrid.innerHTML = "";
-      cardsGrid.appendChild(buildDayCard(dayOffset, true));
-      cardsGrid.appendChild(buildDayCard(dayOffset + 1, false));
+      cardsGrid.appendChild(buildDayCard(dayOffset, true, activeTz));
+      cardsGrid.appendChild(buildDayCard(dayOffset + 1, false, activeTz));
     }
 
     function requestGPS() {
@@ -558,6 +680,11 @@
       saveLocation({ ...FALLBACK_LOC });
     });
 
+    tzModeBtn.addEventListener("click", () => {
+      useDeviceTz = !useDeviceTz;
+      saveLocation(currentLoc);
+    });
+
     applyCoordsBtn.addEventListener("click", () => {
       const lat = parseFloat(latInput.value);
       const lon = parseFloat(lonInput.value);
@@ -593,7 +720,6 @@
       render();
     });
 
-    // Touch swipe support on mobile (-4 to +4 days)
     let touchStartX = 0;
     const swipeArea = document.getElementById("swipeArea");
     swipeArea.addEventListener("touchstart", (e) => {
@@ -614,15 +740,18 @@
       }
     }, { passive: true });
 
-    // Load saved preference or default to GPS
     let saved = null;
     try {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
     } catch (_) {}
 
-    if (saved && saved.mode && saved.mode !== "gps" && typeof saved.lat === "number") {
-      saveLocation(saved);
+    if (saved && saved.loc && saved.loc.mode && saved.loc.mode !== "gps" && typeof saved.loc.lat === "number") {
+      useDeviceTz = Boolean(saved.useDeviceTz);
+      saveLocation(saved.loc);
     } else {
+      if (saved && typeof saved.useDeviceTz === "boolean") {
+        useDeviceTz = saved.useDeviceTz;
+      }
       render();
       requestGPS();
     }
